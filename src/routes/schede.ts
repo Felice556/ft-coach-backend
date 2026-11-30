@@ -62,6 +62,8 @@ const esercizioSchema = z.object({
   cluster: clusterSchema,
   emomSecondi: emomSchema,
   clusterTotale: clusterTotaleSchema,
+  // A tempo: le "reps" sono secondi (es. plank 30-45 s); niente EMOM, cluster, rest-pause o + max
+  aTempo: z.boolean().default(false),
   recuperoSecondi: z.number().int().min(0).max(3600), // 0 = nessun recupero
   serieExtra: z.array(serieExtraSchema).max(10).default([]),
   // Collegato all'esercizio successivo: SUPERSET (senza recupero in mezzo) o JUMPSET
@@ -95,16 +97,23 @@ function tecnica(reps: number | null, repsMax: number | null | undefined, piuMax
 }
 
 // Tecnica di un esercizio: con l'EMOM nessun'altra tecnica, altrimenti le regole di tecnica().
-function tecnicaEsercizio(es: { repsTarget: number | null; repsMax?: number | null; piuMax?: boolean; rpSecondi?: number | null; cluster?: number | null; emomSecondi?: number | null; clusterTotale?: number | null }) {
-  if (es.emomSecondi != null) return { repsMax: null, piuMax: false, rpSecondi: null, cluster: null, emomSecondi: es.emomSecondi, clusterTotale: null };
+function tecnicaEsercizio(es: { repsTarget: number | null; repsMax?: number | null; piuMax?: boolean; rpSecondi?: number | null; cluster?: number | null; emomSecondi?: number | null; clusterTotale?: number | null; aTempo?: boolean }) {
+  // A tempo: solo i secondi (anche un intervallo, es. 30-45, o Max), nessuna tecnica
+  if (es.aTempo) return { repsMax: massimoValido(es.repsTarget, es.repsMax ?? null), piuMax: false, rpSecondi: null, cluster: null, emomSecondi: null, clusterTotale: null, aTempo: true };
+  if (es.emomSecondi != null) return { repsMax: null, piuMax: false, rpSecondi: null, cluster: null, emomSecondi: es.emomSecondi, clusterTotale: null, aTempo: false };
   if (es.clusterTotale != null)
-    return { repsMax: null, piuMax: false, rpSecondi: es.rpSecondi ?? PAUSA_CLUSTER_TOTALE, cluster: null, emomSecondi: null, clusterTotale: es.clusterTotale };
-  return { ...tecnica(es.repsTarget, es.repsMax, es.piuMax, es.rpSecondi, es.cluster), emomSecondi: null, clusterTotale: null };
+    return { repsMax: null, piuMax: false, rpSecondi: es.rpSecondi ?? PAUSA_CLUSTER_TOTALE, cluster: null, emomSecondi: null, clusterTotale: es.clusterTotale, aTempo: false };
+  return { ...tecnica(es.repsTarget, es.repsMax, es.piuMax, es.rpSecondi, es.cluster), emomSecondi: null, clusterTotale: null, aTempo: false };
 }
 
+// Le serie extra di un esercizio a tempo sono solo secondi: niente tecniche
+const extraPer = <T extends { piuMax?: boolean; rpSecondi?: number | null; cluster?: number | null }>(aTempo: boolean | undefined, extra: T[]): T[] =>
+  aTempo ? extra.map((x) => ({ ...x, piuMax: false, rpSecondi: null, cluster: null })) : extra;
+
 // Cluster a totale: servono le reps di riferimento (il peso da N RM), più basse del totale; niente EMOM insieme.
-function erroreClusterTotale(esercizi: { repsTarget?: number | null; emomSecondi?: number | null; clusterTotale?: number | null }[]): string | null {
+function erroreClusterTotale(esercizi: { repsTarget?: number | null; emomSecondi?: number | null; clusterTotale?: number | null; aTempo?: boolean }[]): string | null {
   for (const e of esercizi) {
+    if (e.aTempo && (e.emomSecondi != null || e.clusterTotale != null)) return 'Un esercizio a tempo non può essere anche EMOM o cluster a totale';
     if (e.clusterTotale == null) continue;
     if (e.emomSecondi != null) return 'Scegli EMOM oppure cluster a totale, non tutti e due';
     if (e.repsTarget == null || e.repsTarget >= e.clusterTotale) return 'Cluster a totale: nelle reps scrivi il peso di riferimento (es. 12), più basso del totale';
@@ -215,7 +224,7 @@ router.post('/schede', autentica, async (req, res) => {
           ...es,
           ordine,
           ...tecnicaEsercizio(es),
-          serieExtra: { create: datiSerieExtra(senzaExtra(es) ? [] : serieExtra) },
+          serieExtra: { create: datiSerieExtra(senzaExtra(es) ? [] : extraPer(es.aTempo, serieExtra)) },
         })),
       },
     },
@@ -381,7 +390,7 @@ router.put('/schede/:id', autentica, async (req, res) => {
       }
 
       for (const [ordine, { id: esercizioId, serieExtra: extraMandate, ...dati }] of esercizi.entries()) {
-        const serieExtra = senzaExtra(dati) ? [] : extraMandate; // EMOM e cluster a totale non hanno serie extra
+        const serieExtra = senzaExtra(dati) ? [] : extraPer(dati.aTempo, extraMandate); // EMOM e cluster a totale non hanno serie extra
         // Campi opzionali svuotati → null, altrimenti Prisma lascerebbe il vecchio valore.
         // L'ordine è la posizione nell'elenco mandato: così si salva anche il riordino.
         const campi = {
@@ -491,6 +500,7 @@ const modificaEsercizioSchema = esercizioSchema.partial().extend({
   cluster: clusterBase.optional(),
   emomSecondi: emomBase.optional(),
   clusterTotale: clusterTotaleBase.optional(),
+  aTempo: z.boolean().optional(),
   serieExtra: z.array(serieExtraSchema).max(10).optional(),
   collegamento: z.enum(['SUPERSET', 'JUMPSET']).nullable().optional(),
 });
@@ -521,20 +531,21 @@ router.put('/esercizi/:id', autentica, async (req, res) => {
   const cluster = campi.cluster !== undefined ? campi.cluster : esistente.cluster;
   const emomSecondi = campi.emomSecondi !== undefined ? campi.emomSecondi : esistente.emomSecondi;
   const clusterTotale = campi.clusterTotale !== undefined ? campi.clusterTotale : esistente.clusterTotale;
+  const aTempo = campi.aTempo !== undefined ? campi.aTempo : esistente.aTempo;
   const erroreSerie =
-    troppeSerie([{ serieTarget: campi.serieTarget ?? esistente.serieTarget, emomSecondi }]) ?? erroreClusterTotale([{ repsTarget: min, emomSecondi, clusterTotale }]);
+    troppeSerie([{ serieTarget: campi.serieTarget ?? esistente.serieTarget, emomSecondi }]) ?? erroreClusterTotale([{ repsTarget: min, emomSecondi, clusterTotale, aTempo }]);
   if (erroreSerie) {
     res.status(400).json({ errore: erroreSerie });
     return;
   }
   // Con l'EMOM le serie extra si tolgono (anche quelle che c'erano).
-  const extra = senzaExtra({ emomSecondi, clusterTotale }) ? [] : serieExtra;
+  const extra = senzaExtra({ emomSecondi, clusterTotale }) ? [] : serieExtra && extraPer(aTempo, serieExtra);
 
   const esercizio = await prisma.esercizio.update({
     where: { id },
     data: {
       ...campi,
-      ...tecnicaEsercizio({ repsTarget: min, repsMax: max, piuMax, rpSecondi, cluster, emomSecondi, clusterTotale }),
+      ...tecnicaEsercizio({ repsTarget: min, repsMax: max, piuMax, rpSecondi, cluster, emomSecondi, clusterTotale, aTempo }),
       ...(extra ? { serieExtra: { deleteMany: {}, create: datiSerieExtra(extra) } } : {}),
     },
     include: { serieExtra: { orderBy: { ordine: 'asc' } } },

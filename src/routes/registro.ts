@@ -117,10 +117,10 @@ router.get('/storico-pesi', autentica, async (req, res) => {
     // (stessa regola dello storico di una scheda).
     where: ruolo === 'TRAINER' ? { clienteId, esercizio: eserciziDelTrainer(utenteId) } : { clienteId },
     orderBy: { data: 'asc' },
-    include: { esercizio: { select: { nome: true, scheda: { select: { id: true, nome: true } } } } },
+    include: { esercizio: { select: { nome: true, aTempo: true, scheda: { select: { id: true, nome: true } } } } },
   });
   res.json(
-    serie.map(({ esercizio, ...r }) => ({ ...r, nomeEsercizio: esercizio.nome, schedaId: esercizio.scheda.id, nomeScheda: esercizio.scheda.nome })),
+    serie.map(({ esercizio, ...r }) => ({ ...r, nomeEsercizio: esercizio.nome, aTempo: esercizio.aTempo, schedaId: esercizio.scheda.id, nomeScheda: esercizio.scheda.nome })),
   );
 });
 

@@ -447,6 +447,8 @@ model Esercizio {
   // Cluster a totale: peso da repsTarget RM, a cedimento e poi pause da rpSecondi (15 di base)
   // finché le ripetizioni sommate arrivano a clusterTotale. null = esercizio normale.
   clusterTotale   Int?
+  // A tempo (plank, wall sit...): repsTarget/repsMax sono SECONDI e il cliente registra i secondi in repsFatte.
+  aTempo          Boolean @default(false)
   recuperoSecondi Int
   // Esercizio tolto da una scheda: resta nel database (con le serie registrate), solo nascosto.
   archiviatoIl    DateTime?

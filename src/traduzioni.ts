@@ -8,6 +8,7 @@ import { NextFunction, Request, Response } from 'express';
 // Testo italiano → testo inglese. Un test (tests/traduzioni.test.ts) controlla che ogni messaggio
 // scritto nel codice sia qui: se ne aggiungi uno nuovo e dimentichi la traduzione, il test fallisce.
 export const INGLESE: Record<string, string> = {
+  'Un esercizio a tempo non può essere anche EMOM o cluster a totale': "A timed exercise can't also be an EMOM or a total-reps cluster",
   'Non hai un trainer a cui chiederlo': "You don't have a trainer to ask",
   // Accesso e account
   'Credenziali non valide': 'Invalid email or password',

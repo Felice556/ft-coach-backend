@@ -214,3 +214,35 @@ describe('Cluster a totale', () => {
     expect((await api().put(`/esercizi/${id}`).set(auth(tF)).send({ clusterTotale: null, rpSecondi: null })).body).toMatchObject({ clusterTotale: null, rpSecondi: null });
   });
 });
+
+describe('Esercizi a tempo (plank e simili)', () => {
+  it('si salvano con i secondi (anche intervallo o Max) e niente tecniche; il cliente registra i secondi', async () => {
+    const r = await api().post('/schede').set(auth(tF)).send(schedaDiProva(ids.alessio.id, [
+      { nome: 'Plank', serieTarget: 3, repsTarget: 30, repsMax: 45, aTempo: true, piuMax: true, rpSecondi: 15, recuperoSecondi: 60, serieExtra: [{ reps: null, piuMax: true, rpSecondi: 10, recuperoSecondi: 60 }] },
+      { nome: 'Wall sit', serieTarget: 2, repsTarget: null, aTempo: true, recuperoSecondi: 90 },
+      { nome: 'Panca', serieTarget: 3, repsTarget: 8, recuperoSecondi: 120 },
+    ]));
+    expect(r.status).toBe(201);
+    const [plank, wall, panca] = r.body.esercizi;
+    expect(plank).toMatchObject({ aTempo: true, repsTarget: 30, repsMax: 45, piuMax: false, rpSecondi: null, cluster: null });
+    expect(plank.serieExtra[0]).toMatchObject({ reps: null, piuMax: false, rpSecondi: null });
+    expect(wall).toMatchObject({ aTempo: true, repsTarget: null });
+    expect(panca.aTempo).toBe(false);
+    const tA = await token('alessio@test.com');
+    const reg = await api().post('/registro').set(auth(tA)).send({ esercizioId: plank.id, pesoUsato: 0, repsFatte: 75 });
+    expect(reg.status).toBe(201);
+    expect(reg.body.repsFatte).toBe(75);
+  });
+
+  it('non può essere anche EMOM o cluster a totale; in modifica si attiva e si toglie', async () => {
+    const prova = (e: object) => api().post('/schede').set(auth(tF)).send(schedaDiProva(ids.alessio.id, [{ nome: 'X', serieTarget: 2, recuperoSecondi: 60, aTempo: true, ...e }]));
+    expect((await prova({ repsTarget: 30, emomSecondi: 60 })).status).toBe(400);
+    expect((await prova({ repsTarget: 12, clusterTotale: 30 })).status).toBe(400);
+    const s = (await api().post('/schede').set(auth(tF)).send(schedaDiProva(ids.alessio.id, [{ nome: 'Plank', serieTarget: 3, repsTarget: 10, piuMax: true, recuperoSecondi: 60 }]))).body;
+    const id = s.esercizi[0].id;
+    const on = (await api().put(`/esercizi/${id}`).set(auth(tF)).send({ aTempo: true, repsTarget: 60 })).body;
+    expect(on).toMatchObject({ aTempo: true, repsTarget: 60, piuMax: false });
+    const off = (await api().put(`/esercizi/${id}`).set(auth(tF)).send({ aTempo: false })).body;
+    expect(off.aTempo).toBe(false);
+  });
+});
