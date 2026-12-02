@@ -422,7 +422,14 @@ const SENZA_RICHIESTA_NOTE = { richiestaNoteIl: null, richiestaNoteTesto: null, 
 // Il cliente manda (o aggiorna) la richiesta, con un messaggio facoltativo. Solo con un trainer.
 router.post('/me/richiesta-note', limiteRichiestaNote, autentica, richiedeRuolo('CLIENTE'), async (req, res) => {
   const risultato = z
-    .object({ messaggio: z.string().trim().max(300, 'Il messaggio può avere al massimo 300 caratteri').optional().nullable() })
+    // il messaggio è obbligatorio: il trainer deve sapere cosa guardare
+    .object({
+      messaggio: z
+        .string({ error: 'Scrivi cosa deve guardare il trainer' })
+        .trim()
+        .min(5, 'Scrivi cosa deve guardare il trainer (almeno qualche parola)')
+        .max(300, 'Il messaggio può avere al massimo 300 caratteri'),
+    })
     .safeParse(req.body ?? {});
   if (!risultato.success) {
     res.status(400).json({ errori: risultato.error.issues });
@@ -436,7 +443,7 @@ router.post('/me/richiesta-note', limiteRichiestaNote, autentica, richiedeRuolo(
   }
   await prisma.user.update({
     where: { id },
-    data: { richiestaNoteIl: new Date(), richiestaNoteTesto: risultato.data.messaggio || null, noteVisteIl: null },
+    data: { richiestaNoteIl: new Date(), richiestaNoteTesto: risultato.data.messaggio, noteVisteIl: null },
   });
   res.json(await datiMe(id));
 });

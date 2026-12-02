@@ -9,6 +9,8 @@ import { NextFunction, Request, Response } from 'express';
 // scritto nel codice sia qui: se ne aggiungi uno nuovo e dimentichi la traduzione, il test fallisce.
 export const INGLESE: Record<string, string> = {
   'Un esercizio a tempo non può essere anche EMOM o cluster a totale': "A timed exercise can't also be an EMOM or a total-reps cluster",
+  'Scrivi cosa deve guardare il trainer': 'Write what your trainer should look at',
+  'Scrivi cosa deve guardare il trainer (almeno qualche parola)': 'Write what your trainer should look at (at least a few words)',
   'Non hai un trainer a cui chiederlo': "You don't have a trainer to ask",
   // Accesso e account
   'Credenziali non valide': 'Invalid email or password',
