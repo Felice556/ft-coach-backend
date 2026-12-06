@@ -108,6 +108,11 @@ model User {
   richiestaNoteTesto String?
   noteVisteIl        DateTime?
 
+  // Nota del trainer in cima alla sezione Schede (solo CLIENTI): es. "schede valide fino al 17/01".
+  // La vedono il trainer e il cliente. null = nessuna nota. Si cancella se il cliente cambia o lascia il trainer.
+  notaSchede   String?
+  notaSchedeIl DateTime?
+
   // Programmi Liftio "in arrivo" per cui ha chiesto di essere avvisato.
   avvisiProgrammi AvvisoProgramma[]
 

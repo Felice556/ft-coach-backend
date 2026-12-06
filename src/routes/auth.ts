@@ -287,7 +287,7 @@ router.put('/clienti/:id/email', autentica, richiedeRuolo('TRAINER'), async (req
 router.get('/clienti', autentica, richiedeRuolo('TRAINER'), async (req, res) => {
   const clienti = await prisma.user.findMany({
     where: { ruolo: 'CLIENTE', trainerId: (req as any).userId as number },
-    select: { id: true, nome: true, email: true, sospeso: true, emailConfermataIl: true, richiestaNoteIl: true, richiestaNoteTesto: true }, // mai la password
+    select: { id: true, nome: true, email: true, sospeso: true, emailConfermataIl: true, richiestaNoteIl: true, richiestaNoteTesto: true, notaSchede: true, notaSchedeIl: true }, // mai la password
     orderBy: { nome: 'asc' },
   });
   // emailConfermata: il trainer vede chi non ha ancora confermato (spesso un errore di battitura).
@@ -318,10 +318,10 @@ for (const [azione, sospeso] of [['sospendi', true], ['riattiva', false]] as con
 async function datiMe(id: number) {
   const utente = await prisma.user.findUnique({
     where: { id },
-    select: { id: true, nome: true, email: true, ruolo: true, admin: true, approvato: true, emailConfermataIl: true, trainer: { select: { nome: true } }, richiestaNoteIl: true, richiestaNoteTesto: true, noteVisteIl: true }, // mai la password
+    select: { id: true, nome: true, email: true, ruolo: true, admin: true, approvato: true, emailConfermataIl: true, trainer: { select: { nome: true } }, richiestaNoteIl: true, richiestaNoteTesto: true, noteVisteIl: true, notaSchede: true, notaSchedeIl: true }, // mai la password
   });
   if (!utente) return null;
-  const { approvato, trainer, emailConfermataIl, richiestaNoteIl, richiestaNoteTesto, noteVisteIl, ...resto } = utente;
+  const { approvato, trainer, emailConfermataIl, richiestaNoteIl, richiestaNoteTesto, noteVisteIl, notaSchede, notaSchedeIl, ...resto } = utente;
   const base = { ...resto, emailConfermata: emailConfermataIl !== null, inAttesa: utente.ruolo === 'TRAINER' && !approvato };
   if (utente.ruolo !== 'CLIENTE') return base;
   return {
@@ -331,6 +331,9 @@ async function datiMe(id: number) {
     richiestaNoteIl,
     richiestaNoteTesto,
     noteVisteIl,
+    // nota del trainer in cima alle schede (solo se ha ancora un trainer)
+    notaSchede: trainer ? notaSchede : null,
+    notaSchedeIl: trainer ? notaSchedeIl : null,
     schedePersonali: await prisma.scheda.count({ where: schedePersonali(id) }), // anche archiviate o in pausa
     limiteSchede: LIMITE_SCHEDE_GRATIS,
   };
@@ -417,7 +420,8 @@ router.delete('/me/trainer', limiteCambioPassword, autentica, richiedeRuolo('CLI
 
 // ---------- "Guarda le mie note": il cliente chiede al trainer di leggere le sue note ----------
 
-const SENZA_RICHIESTA_NOTE = { richiestaNoteIl: null, richiestaNoteTesto: null, noteVisteIl: null };
+// Cambiando o lasciando il trainer si azzerano anche la richiesta note e la nota sulle schede (erano del trainer di prima).
+const SENZA_RICHIESTA_NOTE = { richiestaNoteIl: null, richiestaNoteTesto: null, noteVisteIl: null, notaSchede: null, notaSchedeIl: null };
 
 // Il cliente manda (o aggiorna) la richiesta, con un messaggio facoltativo. Solo con un trainer.
 router.post('/me/richiesta-note', limiteRichiestaNote, autentica, richiedeRuolo('CLIENTE'), async (req, res) => {
@@ -467,6 +471,31 @@ router.post('/clienti/:id/note-viste', autentica, richiedeRuolo('TRAINER'), asyn
     where: { id },
     data: { richiestaNoteIl: null, richiestaNoteTesto: null, noteVisteIl: new Date() },
     select: { id: true, richiestaNoteIl: true, noteVisteIl: true },
+  });
+  res.json(aggiornato);
+});
+
+// ---------- Nota del trainer in cima alla sezione Schede ----------
+// Il trainer scrive (o cancella, mandando testo vuoto) una nota generale per un SUO cliente.
+router.put('/clienti/:id/nota-schede', autentica, richiedeRuolo('TRAINER'), async (req, res) => {
+  const id = leggiId(req.params.id, res);
+  if (id === null) return;
+  const risultato = z
+    .object({ testo: z.string({ error: 'Scrivi il testo della nota' }).trim().max(500, 'La nota può avere al massimo 500 caratteri') })
+    .safeParse(req.body ?? {});
+  if (!risultato.success) {
+    res.status(400).json({ errori: risultato.error.issues });
+    return;
+  }
+  if (!(await trovaCliente(req, id))) {
+    res.status(404).json({ errore: 'Cliente non trovato' });
+    return;
+  }
+  const testo = risultato.data.testo || null;
+  const aggiornato = await prisma.user.update({
+    where: { id },
+    data: { notaSchede: testo, notaSchedeIl: testo ? new Date() : null },
+    select: { id: true, notaSchede: true, notaSchedeIl: true },
   });
   res.json(aggiornato);
 });

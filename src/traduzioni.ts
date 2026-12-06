@@ -61,6 +61,8 @@ export const INGLESE: Record<string, string> = {
   // Clienti, trainer e inviti
   'Cliente non trovato': 'Client not found',
   'Cliente non valido: controlla l’ID del cliente': 'Invalid client: check the client ID',
+  'Scrivi il testo della nota': 'Write the text of the note',
+  'La nota può avere al massimo 500 caratteri': 'The note can be at most 500 characters',
   'Solo il trainer può cambiare l’ordine delle schede': 'Only the trainer can change the order of the programmes',
   'Le schede sono cambiate nel frattempo: ricarica la pagina e riprova': 'The programmes changed in the meantime: reload the page and try again',
   'Indica il cliente': 'Specify the client',
