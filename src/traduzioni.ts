@@ -61,6 +61,8 @@ export const INGLESE: Record<string, string> = {
   // Clienti, trainer e inviti
   'Cliente non trovato': 'Client not found',
   'Cliente non valido: controlla l’ID del cliente': 'Invalid client: check the client ID',
+  'Solo il trainer può cambiare l’ordine delle schede': 'Only the trainer can change the order of the programmes',
+  'Le schede sono cambiate nel frattempo: ricarica la pagina e riprova': 'The programmes changed in the meantime: reload the page and try again',
   'Indica il cliente': 'Specify the client',
   'Trainer non trovato': 'Trainer not found',
   'Richiesta non trovata (forse è già stata gestita)': 'Request not found (it may already have been handled)',

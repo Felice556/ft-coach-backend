@@ -173,6 +173,20 @@ async function gestibiliORifiuta(req: any, res: any): Promise<Prisma.SchedaWhere
   return filtro;
 }
 
+// Ordine delle schede attive di un cliente: prima quelle messe in fila dal trainer con le frecce,
+// poi quelle mai riordinate dalla più vecchia. Uguale per il trainer e per il cliente.
+const ORDINE_SCHEDE = [{ ordine: { sort: 'asc' as const, nulls: 'last' as const } }, { id: 'asc' as const }];
+
+// Una scheda nuova (o ripristinata) va in fondo: se le altre del cliente sono già state riordinate
+// prende la posizione dopo l'ultima, altrimenti resta senza posizione (vale l'ordine di creazione).
+async function ordineInFondo(clienteId: number, trainerId: number | null, personale: boolean) {
+  const { _max } = await prisma.scheda.aggregate({
+    where: { clienteId, trainerId, personale, archiviataIl: null },
+    _max: { ordine: true },
+  });
+  return _max.ordine === null ? null : _max.ordine + 1;
+}
+
 // Crea una scheda:
 // - il TRAINER la prepara per un suo cliente;
 // - il CLIENTE che si allena da solo se la crea per sé (per ora senza limiti: l'app avvisa soltanto
@@ -218,6 +232,7 @@ router.post('/schede', autentica, async (req, res) => {
     data: {
       nome,
       ...autore,
+      ordine: await ordineInFondo(autore.clienteId, autore.trainerId, autore.personale),
       // Creazione annidata su tre livelli: scheda → esercizi → serie extra, in un colpo solo.
       esercizi: {
         create: esercizi.map(({ serieExtra, ...es }, ordine) => ({
@@ -255,7 +270,7 @@ router.get('/schede', autentica, async (req, res) => {
         ...(io?.trainerId ? { trainerId: io.trainerId, personale: false } : { personale: true }),
         archiviataIl: archiviate ? { not: null } : null,
       },
-      orderBy: archiviate ? { archiviataIl: 'desc' } : { id: 'asc' },
+      orderBy: archiviate ? { archiviataIl: 'desc' } : ORDINE_SCHEDE,
       include: conEsercizi,
     });
     res.json(archiviate ? await Promise.all(schede.map(async (s) => ({ ...s, haStorico: await haStorico(s.id) }))) : schede);
@@ -271,9 +286,8 @@ router.get('/schede', autentica, async (req, res) => {
       ...(clienteIdQuery ? { clienteId: clienteIdQuery } : {}),
       archiviataIl: archiviate ? { not: null } : null,
     },
-    // Trainer: dalla più recente alla più vecchia. A parità di data (es. schede create prima
-    // che esistesse la data) conta l'id, che cresce con l'ordine di creazione.
-    orderBy: archiviate ? { archiviataIl: 'desc' } : [{ creataIl: 'desc' }, { id: 'desc' }],
+    // Trainer: nello stesso ordine in cui le vede il cliente, così le frecce spostano proprio quello.
+    orderBy: archiviate ? { archiviataIl: 'desc' } : ORDINE_SCHEDE,
     include: conEsercizi,
   });
 
@@ -313,6 +327,44 @@ const modificaSchedaSchema = z.object({
 });
 
 // Modifica completa di una scheda: nome, cliente assegnato (solo il trainer) ed elenco esercizi.
+// Il trainer mette in fila le schede attive di un suo cliente (frecce su e giù):
+// manda tutti gli id nell'ordine nuovo. Si cambia solo la posizione, nient'altro.
+const ordineSchema = z.object({
+  clienteId: z.number().int(),
+  ids: z.array(z.number().int()).min(1).max(100),
+});
+
+router.put('/schede/ordine', autentica, async (req, res) => {
+  if ((req as any).ruolo !== 'TRAINER') {
+    res.status(403).json({ errore: 'Solo il trainer può cambiare l’ordine delle schede' });
+    return;
+  }
+  const risultato = ordineSchema.safeParse(req.body);
+  if (!risultato.success) {
+    res.status(400).json({ errori: risultato.error.issues });
+    return;
+  }
+  const { clienteId, ids } = risultato.data;
+  const trainerId = trainerDi(req);
+  if (!(await eUnSuoCliente(trainerId, clienteId))) {
+    res.status(400).json({ errore: 'Cliente non valido: controlla l’ID del cliente' });
+    return;
+  }
+  const attive = await prisma.scheda.findMany({
+    where: { clienteId, trainerId, personale: false, archiviataIl: null },
+    select: { id: true },
+  });
+  // Devono esserci tutte e sole le schede attive del cliente, una volta ciascuna:
+  // se nel frattempo ne è stata creata o archiviata una, l'app ricarica e riprova.
+  const attese = new Set(attive.map((s) => s.id));
+  if (ids.length !== attese.size || new Set(ids).size !== ids.length || ids.some((id) => !attese.has(id))) {
+    res.status(409).json({ errore: 'Le schede sono cambiate nel frattempo: ricarica la pagina e riprova' });
+    return;
+  }
+  await prisma.$transaction(ids.map((id, ordine) => prisma.scheda.update({ where: { id }, data: { ordine } })));
+  res.status(204).send();
+});
+
 router.put('/schede/:id', autentica, async (req, res) => {
   const id = leggiId(req.params.id, res);
   if (id === null) return;
@@ -448,10 +500,14 @@ router.post('/schede/:id/ripristina', autentica, async (req, res) => {
   if (id === null) return;
   const gestibili = await gestibiliORifiuta(req, res);
   if (!gestibili) return;
-  const { count } = await prisma.scheda.updateMany({
-    where: { id, archiviataIl: { not: null }, ...gestibili },
-    data: { archiviataIl: null },
-  });
+  const scheda = await prisma.scheda.findFirst({ where: { id, archiviataIl: { not: null }, ...gestibili } });
+  const { count } = scheda
+    ? await prisma.scheda.updateMany({
+        where: { id, archiviataIl: { not: null }, ...gestibili },
+        // Torna in fondo all'elenco del cliente
+        data: { archiviataIl: null, ordine: await ordineInFondo(scheda.clienteId, scheda.trainerId, scheda.personale) },
+      })
+    : { count: 0 };
   if (count === 0) {
     res.status(404).json({ errore: 'Scheda non trovata o non archiviata' });
     return;

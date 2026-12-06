@@ -410,6 +410,9 @@ model Scheda {
   // true = scheda che il cliente si è creato da solo. Conta nel limite delle 3 gratis
   // e resta "in pausa" mentre il cliente è seguito da un trainer.
   personale Boolean     @default(false)
+  // Posizione scelta dal trainer con le frecce (0, 1, 2…): è l'ordine in cui il cliente vede le schede.
+  // null = mai riordinate: valgono l'ordine di creazione.
+  ordine    Int?
   esercizi  Esercizio[]
   sessioni  SessioneAllenamento[]
 
