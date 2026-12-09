@@ -116,6 +116,11 @@ model User {
   // Programmi Liftio "in arrivo" per cui ha chiesto di essere avvisato.
   avvisiProgrammi AvvisoProgramma[]
 
+  // Notifica a fine recupero (vedi PushIscrizione e AvvisoTimer): i telefoni su cui l'ha attivata
+  // e l'eventuale avviso in attesa. Spariscono da soli con l'account.
+  pushIscrizioni PushIscrizione[]
+  avvisoTimer    AvvisoTimer?
+
   // Link "Password dimenticata?" mandati per email (vedi ResetPassword).
   resetPassword ResetPassword[]
   // Link "Conferma la tua email" / "Non sono stato io" (vedi ConfermaEmail).
@@ -157,6 +162,37 @@ model ConfermaEmail {
   user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+}
+
+// Notifica a fine recupero: un telefono (o computer) su cui l'utente ha detto "Sì, avvisami".
+// endpoint, p256dh e auth sono l'indirizzo e le chiavi che il browser ci dà per mandargli una
+// notifica push: non contengono dati personali e servono solo a quello. Una riga per dispositivo;
+// se il browser dice che l'iscrizione non vale più (es. app disinstallata) la cancelliamo.
+model PushIscrizione {
+  id       Int      @id @default(autoincrement())
+  endpoint String   @unique
+  p256dh   String
+  auth     String
+  creataIl DateTime @default(now())
+
+  userId Int
+  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// Avviso di fine recupero in attesa: al massimo uno per utente. L'app lo crea quando il cliente
+// esce dall'app con il timer che corre e lo cancella quando ci torna (lì suona già da sola).
+// Allo scadere il server manda la notifica a tutti i suoi dispositivi e cancella la riga.
+model AvvisoTimer {
+  scadeIl DateTime
+  titolo  String
+  testo   String
+
+  userId Int  @id
+  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([scadeIl])
 }
 
 // "Avvisami" su un programma Liftio in arrivo: serve a sapere quali programmi interessano

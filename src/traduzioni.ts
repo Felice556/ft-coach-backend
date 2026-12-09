@@ -168,6 +168,7 @@ export const INGLESE: Record<string, string> = {
   // Generici
   'Identificativo non valido': 'Invalid identifier',
   'Dati della richiesta non validi': 'Invalid request data',
+  'Notifiche non disponibili': 'Notifications not available',
   'Errore interno del server, riprova tra poco': 'Internal server error, try again shortly',
 };
 
